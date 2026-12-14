@@ -31,7 +31,7 @@ const updateSystemData = async (item) => {
 </script>
 
 <template>
-  <ACard style="height: 100%">
+  <ACard class="webset-card">
     <ATabs v-model:activeKey="activeKey" :tab-position="'top'" centered>
       <ATab-pane key="1" tab="图片懒加载设置">
         <section class="webSetItem">
@@ -63,20 +63,37 @@ const updateSystemData = async (item) => {
 </template>
 
 <style scoped>
+.webset-card {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
 :deep(.ant-card-body) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 24px 24px;
+}
+
+:deep(.ant-tabs) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+:deep(.ant-tabs-content-holder) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+:deep(.ant-tabs-content) {
+  flex: 1;
+}
+
+:deep(.ant-tabs-tabpane) {
   height: 100%;
-
-  & > div {
-    height: 100%;
-
-    .ant-tabs-content {
-      height: 100%;
-
-      .ant-tabs-tabpane {
-        height: 100%;
-      }
-    }
-  }
 }
 
 .webSetItem {
