@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { message } from "ant-design-vue";
 import dayjs from "dayjs";
+import jsQR from "jsqr";
 
 interface AuthStatus {
   authorized: boolean;
@@ -30,11 +31,13 @@ const baseUrl = import.meta.env.VITE_BASE_URL || "https://api.lzyszds.cn";
 const statusLoading = ref(false);
 const syncing = ref(false);
 const savingTarget = ref(false);
+const parsingImage = ref(false);
 const qrLoading = ref(false);
 const qrDataUrl = ref("");
 const qrStatusText = ref("");
 const qrStatusType = ref<"info" | "success" | "warning" | "error">("info");
 const targetInput = ref("");
+const qrFileInput = ref<HTMLInputElement | null>(null);
 
 const authStatus = ref<AuthStatus | null>(null);
 const card = ref<ValorantCard | null>(null);
@@ -97,6 +100,138 @@ const forceSyncCard = async () => {
     message.error("同步请求失败");
   } finally {
     syncing.value = false;
+  }
+};
+
+const extractUuidFromQrText = (raw: string): string => {
+  let decoded = String(raw || "").trim();
+  for (let i = 0; i < 3; i++) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch {
+      break;
+    }
+  }
+  const m = decoded.match(/[?&]uuid=(JA-[A-Za-z0-9-]+)/i) || decoded.match(/\b(JA-[A-Za-z0-9-]{8,})\b/i);
+  return m ? m[1] : "";
+};
+
+const scanCanvasRegion = (
+  img: CanvasImageSource,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  maxSide = 1400,
+): string => {
+  const scale = Math.min(1, maxSide / Math.max(sw, sh, 1));
+  const cw = Math.max(1, Math.round(sw * scale));
+  const ch = Math.max(1, Math.round(sh * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return "";
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+  const imageData = ctx.getImageData(0, 0, cw, ch);
+  const res = jsQR(imageData.data, cw, ch, { inversionAttempts: "attemptBoth" });
+  return res?.data || "";
+};
+
+const decodeQrFromImageFile = async (file: File): Promise<string> => {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("图片加载失败"));
+      el.src = url;
+    });
+
+    // 1. 优先尝试浏览器原生 BarcodeDetector
+    const BarcodeDetectorCtor = (window as any).BarcodeDetector;
+    if (typeof BarcodeDetectorCtor === "function") {
+      try {
+        const detector = new BarcodeDetectorCtor({ formats: ["qr_code"] });
+        const codes = await detector.detect(img);
+        for (const c of codes || []) {
+          if (c?.rawValue) return String(c.rawValue);
+        }
+      } catch {
+        // 降级到 jsQR
+      }
+    }
+
+    // 2. jsQR 全图 + 掌瓦海报常见二维码区域裁剪识别
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const regions: Array<[number, number, number, number]> = [
+      [0, 0, w, h],
+      [Math.floor(w * 0.5), Math.floor(h * 0.55), Math.ceil(w * 0.5), Math.ceil(h * 0.45)],
+      [0, Math.floor(h * 0.55), Math.ceil(w * 0.5), Math.ceil(h * 0.45)],
+      [0, Math.floor(h * 0.6), w, Math.ceil(h * 0.4)],
+      [Math.floor(w * 0.2), Math.floor(h * 0.2), Math.ceil(w * 0.6), Math.ceil(h * 0.6)],
+    ];
+    for (const [sx, sy, sw, sh] of regions) {
+      const data = scanCanvasRegion(img, sx, sy, sw, sh);
+      if (data) return data;
+    }
+    return "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+
+const handleShareImageFile = async (file: File) => {
+  parsingImage.value = true;
+  try {
+    const qrText = await decodeQrFromImageFile(file);
+    if (!qrText) {
+      message.warning("未识别到二维码，请确认图片包含清晰的掌瓦主页二维码（可只截二维码区域重试）");
+      return;
+    }
+    const uuid = extractUuidFromQrText(qrText);
+    if (!uuid) {
+      message.warning("识别到了二维码，但未找到掌瓦 UUID（JA-...），请确认是掌瓦个人主页分享图");
+      return;
+    }
+    targetInput.value = uuid;
+    message.success(`已识别 UUID：${uuid}，正在保存并同步...`);
+    await saveTargetPlayer(false);
+  } catch (err: any) {
+    message.error(err?.message || "解析分享图失败");
+  } finally {
+    parsingImage.value = false;
+  }
+};
+
+const triggerShareImageUpload = () => {
+  qrFileInput.value?.click();
+};
+
+const handleShareImageChange = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) {
+    await handleShareImageFile(file);
+  }
+};
+
+const handleTargetPaste = async (e: ClipboardEvent) => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of Array.from(items)) {
+    if (item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        await handleShareImageFile(file);
+        return;
+      }
+    }
   }
 };
 
@@ -203,14 +338,24 @@ onBeforeUnmount(() => {
       style="margin-bottom: 16px"
     />
 
-    <ACard title="目标玩家配置（可选）" size="small" style="margin-bottom: 16px">
+    <ACard title="目标玩家配置（可选）" size="small" style="margin-bottom: 16px" @paste="handleTargetPaste">
       <div class="target-row">
         <AInput
           v-model:value="targetInput"
           allow-clear
-          placeholder="粘贴掌瓦主页分享链接，或直接填 JA- 开头的 UUID（留空查当前扫码 QQ 本人）"
+          placeholder="上传/粘贴掌瓦分享图自动识别，或直接填 JA- 开头的 UUID（留空查当前扫码 QQ 本人）"
           @press-enter="saveTargetPlayer(false)"
         />
+        <input
+          ref="qrFileInput"
+          type="file"
+          accept="image/*"
+          style="display: none"
+          @change="handleShareImageChange"
+        />
+        <AButton :loading="parsingImage" @click="triggerShareImageUpload">
+          上传分享图识别
+        </AButton>
         <AButton type="primary" :loading="savingTarget" @click="saveTargetPlayer(false)">
           保存并同步
         </AButton>
@@ -223,7 +368,7 @@ onBeforeUnmount(() => {
         </AButton>
       </div>
       <div class="target-tip">
-        获取方式：在掌瓦 App 打开目标玩家主页 → 点击右上角「分享」→「复制链接」，直接粘贴到上方输入框即可自动提取 UUID。
+        获取方式：在掌瓦 App 打开目标玩家主页 → 点击分享保存图片（或截图二维码），点「上传分享图识别」或在输入框直接 Ctrl/Cmd+V 粘贴图片即可自动提取 UUID 并同步。
       </div>
     </ACard>
 

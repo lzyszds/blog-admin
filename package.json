@@ -27,6 +27,7 @@
     "dayjs": "^1.11.13",
     "echarts": "^5.4.2",
     "eslint-plugin-import": "^2.31.0",
+    "jsqr": "^1.4.0",
     "lodash": "^4.17.21",
     "lodash-es": "^4.17.21",
     "markdown-it": "^13.0.1",
