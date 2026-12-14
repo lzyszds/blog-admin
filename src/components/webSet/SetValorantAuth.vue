@@ -9,6 +9,7 @@ interface AuthStatus {
   authRefreshedAt: number;
   hasCard: boolean;
   updatedAt: string;
+  targetUuid?: string;
 }
 
 interface ValorantCard {
@@ -28,10 +29,12 @@ const baseUrl = import.meta.env.VITE_BASE_URL || "https://api.lzyszds.cn";
 
 const statusLoading = ref(false);
 const syncing = ref(false);
+const savingTarget = ref(false);
 const qrLoading = ref(false);
 const qrDataUrl = ref("");
 const qrStatusText = ref("");
 const qrStatusType = ref<"info" | "success" | "warning" | "error">("info");
+const targetInput = ref("");
 
 const authStatus = ref<AuthStatus | null>(null);
 const card = ref<ValorantCard | null>(null);
@@ -64,6 +67,7 @@ const fetchStatusAndCard = async () => {
     ]);
     if (stRes?.code === 200) {
       authStatus.value = stRes.data;
+      targetInput.value = stRes.data?.targetUuid || "";
     }
     if (cardRes?.code === 200 && cardRes.data) {
       card.value = cardRes.data;
@@ -93,6 +97,34 @@ const forceSyncCard = async () => {
     message.error("同步请求失败");
   } finally {
     syncing.value = false;
+  }
+};
+
+const saveTargetPlayer = async (clear = false) => {
+  savingTarget.value = true;
+  try {
+    const payload = clear ? "" : targetInput.value.trim();
+    const res = await fetch(`${baseUrl}/api/valorant/target`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ target: payload }),
+    });
+    const json = await res.json();
+    if (json?.code === 200) {
+      targetInput.value = json.data?.targetUuid || "";
+      if (json.data?.card) {
+        card.value = json.data.card;
+      }
+      message.success(json.msg || "目标玩家配置已保存");
+      await fetchStatusAndCard();
+    } else {
+      message.error(json?.msg || "保存目标玩家失败");
+    }
+  } catch (err) {
+    message.error("保存目标玩家请求失败");
+  } finally {
+    savingTarget.value = false;
   }
 };
 
@@ -166,10 +198,34 @@ onBeforeUnmount(() => {
     <AAlert
       type="info"
       show-icon
-      message="掌上无畏契约（国服）QQ 扫码授权"
-      description="首次使用或凭证失效时，点击下方按钮用手机 QQ 扫码即可完成授权。后端每 15 分钟自动续期票据，首页段位卡片会自动同步更新。"
+      message="掌上无畏契约（国服）QQ 扫码授权 & 目标玩家配置"
+      description="用你自己的手机 QQ 扫码即可提供查询凭证（后端每 15 分钟自动续期）。如果要展示朋友或借用账号的段位，在下方填入目标玩家的掌瓦主页分享链接或 UUID（需对方未隐藏战绩），留空则默认展示当前扫码 QQ 本人。"
       style="margin-bottom: 16px"
     />
+
+    <ACard title="目标玩家配置（可选）" size="small" style="margin-bottom: 16px">
+      <div class="target-row">
+        <AInput
+          v-model:value="targetInput"
+          allow-clear
+          placeholder="粘贴掌瓦主页分享链接，或直接填 JA- 开头的 UUID（留空查当前扫码 QQ 本人）"
+          @press-enter="saveTargetPlayer(false)"
+        />
+        <AButton type="primary" :loading="savingTarget" @click="saveTargetPlayer(false)">
+          保存并同步
+        </AButton>
+        <AButton
+          v-if="authStatus?.targetUuid"
+          :loading="savingTarget"
+          @click="saveTargetPlayer(true)"
+        >
+          恢复查本人
+        </AButton>
+      </div>
+      <div class="target-tip">
+        获取方式：在掌瓦 App 打开目标玩家主页 → 点击右上角「分享」→「复制链接」，直接粘贴到上方输入框即可自动提取 UUID。
+      </div>
+    </ACard>
 
     <ARow :gutter="16">
       <!-- 左侧：授权状态与当前段位预览 -->
@@ -193,6 +249,12 @@ onBeforeUnmount(() => {
             </ADescriptionsItem>
             <ADescriptionsItem label="上次续期">
               {{ formatUnix(authStatus?.authRefreshedAt || 0) }}
+            </ADescriptionsItem>
+            <ADescriptionsItem label="查询目标">
+              <ATag v-if="authStatus?.targetUuid" color="blue">
+                指定玩家（{{ authStatus.targetUuid }}）
+              </ATag>
+              <ATag v-else color="default">当前扫码 QQ 本人</ATag>
             </ADescriptionsItem>
             <ADescriptionsItem label="游戏角色">
               {{ card?.roleName || "-" }}
@@ -249,6 +311,18 @@ onBeforeUnmount(() => {
   max-width: 960px;
   margin: 0 auto;
   padding: 8px 0 24px;
+}
+
+.target-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.target-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #8c8c8c;
 }
 
 .qr-panel {
