@@ -44,7 +44,7 @@ export default ({ mode }: any) => {
         symbolId: "svg-icon-[dir]-[name]",
       }),
       visualizer({
-        open: true,
+        open: false,
         gzipSize: true,
         brotliSize: true,
         filename: "dist/stats.html",
