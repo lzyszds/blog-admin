@@ -6,6 +6,7 @@ import { message } from "ant-design-vue";
 import SetSystem from "@/components/webSet/SetSystem.vue";
 import SetAiKey from "@/components/webSet/SetAiKey.vue";
 import SetFooterOrAi from "@/components/webSet/SetFooterOrAi.vue";
+import SetValorantAuth from "@/components/webSet/SetValorantAuth.vue";
 
 const activeKey = useStorage("activeKey", "1");
 
@@ -50,6 +51,11 @@ const updateSystemData = async (item) => {
       <ATab-pane key="4" tab="页脚内容设置">
         <section class="webSetItem">
           <SetFooterOrAi />
+        </section>
+      </ATab-pane>
+      <ATab-pane key="5" tab="无畏契约掌瓦授权">
+        <section class="webSetItem">
+          <SetValorantAuth />
         </section>
       </ATab-pane>
     </ATabs>
